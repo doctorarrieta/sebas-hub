@@ -6,6 +6,7 @@ import { metricasTikTok } from "./tiktok.js";
 import { metricasYouTube, retencionYouTube } from "./youtube.js";
 import { guardarRendimiento, enlaceEquipo } from "./equipo.js";
 import { buzonLamina, imagenDe } from "./drive.js";
+import { estadoFuentes } from "./fuentes.js";
 import { validarParaPublicar, estadoPublicacion, pausarPublicacion, enlaceConexion, callbackConexion, RED } from "./publicar.js";
 
 const FUENTES = ["x", "instagram", "tiktok", "blueprint", "paper", "podcast", "noticia", "manual", "otro"];
@@ -286,7 +287,14 @@ export async function contenidoResumen(env) {
   const ideas = Object.fromEntries(i.results.map((r) => [r.estado, r.n]));
   const piezas = {};
   for (const r of p.results) (piezas[r.estado] ||= {})[r.formato] = r.n;
-  return { grabar_hoy: hoy.results, ideas, piezas };
+  // Monitor de fuentes, en corto (detalle en contenido_fuentes_estado).
+  const m = await estadoFuentes(env).catch((e) => ({ error: e.message }));
+  const monitor = m.error ? m : {
+    fuentes: m.total, funcionando: m.funcionando, fallan: m.fallan, sin_revisar: m.sin_revisar,
+    detecciones_pendientes: m.fuentes.reduce((a, f) => a + (f.pendientes || 0), 0),
+    errores: m.fuentes.filter((f) => f.ok === false).map((f) => `${f.clave}: ${f.error}`),
+  };
+  return { grabar_hoy: hoy.results, ideas, piezas, monitor };
 }
 
 // ---------- Filas listas para las hojas de carruseles ----------
