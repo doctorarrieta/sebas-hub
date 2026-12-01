@@ -203,15 +203,17 @@ async function revisarFuente(env, f) {
 
 // Cron: revisa las fuentes que toca (las más atrasadas primero), unas pocas por vez.
 export async function radarFuentes(env, a = {}) {
-  const { results } = await env.HUB_DB.prepare("SELECT clave, ultima FROM fuentes_estado").all();
+  const { results } = await env.HUB_DB.prepare("SELECT clave, ultima, ok FROM fuentes_estado").all();
   const ultima = Object.fromEntries(results.map((r) => [r.clave, r.ultima]));
+  const fallo = Object.fromEntries(results.map((r) => [r.clave, !r.ok]));
   let lista = FUENTES_RADAR;
   if (a.clave) {
     lista = FUENTES_RADAR.filter((f) => f.clave === a.clave);
     if (!lista.length) throw new Error(`No existe la fuente "${a.clave}". Usa contenido_fuentes_estado para ver las claves.`);
   } else {
     lista = FUENTES_RADAR
-      .filter((f) => a.forzar || !ultima[f.clave] || Date.now() - Date.parse(ultima[f.clave]) > CADA)
+      // Las que fallaron se reintentan a los 20 minutos; las que funcionan, cada ~2 horas.
+      .filter((f) => a.forzar || !ultima[f.clave] || Date.now() - Date.parse(ultima[f.clave]) > (fallo[f.clave] ? 20 * 60e3 : CADA))
       .sort((x, y) => (ultima[x.clave] || "").localeCompare(ultima[y.clave] || ""))
       .slice(0, Math.min(Number(a.cuantas) || POR_PASADA, 10));
   }
