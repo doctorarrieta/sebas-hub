@@ -6,13 +6,14 @@ import { OAuthProvider, AuthorizationError, CimdFetchError } from "@cloudflare/w
 import { whoopTools, whoopAuthUrl, whoopExchangeCode, whoopStatus, whoopDeviation } from "./whoop.js";
 import { withingsTools, withingsAuthUrl, withingsExchangeCode, withingsStatus, withingsDaily, withingsActivity } from "./withings.js";
 import { appleTools, appleIngest, appleStatus } from "./apple.js";
-import { contenidoTools, contenidoHttp, contenidoResumen } from "./contenido.js";
+import { contenidoTools, contenidoHttp, contenidoResumen, vencerUrgentes } from "./contenido.js";
+import { fuentesTools, radarFuentes, limpiarDetecciones } from "./fuentes.js";
 import { publicarPendientes } from "./publicar.js";
 import { equipoHttp } from "./equipo.js";
 
 const MODULES = {
   salud: { title: "Salud Sebastián", tools: [...whoopTools, ...withingsTools, ...appleTools] },
-  contenido: { title: "Contenido Dr. Arrieta", tools: contenidoTools },
+  contenido: { title: "Contenido Dr. Arrieta", tools: [...contenidoTools, ...fuentesTools] },
   ceo: { title: "CEO DOCTORARRIETA", tools: [] }, // módulos de empresa: siguiente fase
 };
 
@@ -295,6 +296,12 @@ export default {
     if (env.SPACE === "contenido") {
       const r = await publicarPendientes(env).catch((e) => ({ error: e.message }));
       if (r.error || r.resultados?.length) console.log("publicar", JSON.stringify(r));
+      // Franja de urgentes: lo vencido (5 días o fin del evento) vuelve al banco.
+      await vencerUrgentes(env).catch((e) => console.error("urgentes", e.message));
+      // Monitor de fuentes: unas pocas fuentes por pasada; cada una se revisa cada ~2 horas.
+      const f = await radarFuentes(env).catch((e) => ({ error: e.message }));
+      if (f.error || f.resultados?.some((x) => !x.ok)) console.log("fuentes", JSON.stringify(f));
+      if (new Date().getUTCHours() === 8 && new Date().getUTCMinutes() < 5) await limpiarDetecciones(env).catch(() => {});
       return;
     }
     if (env.SPACE !== "salud") return;

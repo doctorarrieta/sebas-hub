@@ -33,6 +33,31 @@ function check(val, list, campo) {
   return val;
 }
 const ideaOut = (r) => r && { ...r, estudio: parse(r.estudio) };
+
+// ---------- Franja de urgentes ----------
+// Una idea "grabar_hoy" vence sola a los 5 días (o en la fecha del evento) y sale apenas se graba o publica.
+// No hay tope: si se acumulan, se quedan.
+const DIAS_URGENTE = 5;
+const hastaPorDefecto = () => new Date(Date.now() + DIAS_URGENTE * 86400e3).toISOString();
+function fechaUrgente(v) {
+  if (v == null || v === "") return null;
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? `${v}T23:59:00-05:00` : v);
+  if (isNaN(d)) throw new Error(`urgente_hasta inválido: "${v}". Usa una fecha ISO (2026-12-02 o 2026-12-02T23:59:00-05:00).`);
+  return d.toISOString();
+}
+export async function vencerUrgentes(env) {
+  const r = await env.HUB_DB.prepare(
+    "UPDATE ideas SET prioridad = 'banco', urgente_hasta = NULL, actualizada = ? WHERE prioridad = 'grabar_hoy' AND (urgente_hasta IS NULL OR urgente_hasta < ?)"
+  ).bind(now(), now()).run();
+  return r.meta?.changes || 0;
+}
+// Cuando una pieza de la idea se graba o se publica, la idea sale de la franja.
+export async function salirDeUrgentes(env, ideaId, motivo) {
+  if (!ideaId) return;
+  await env.HUB_DB.prepare(
+    "UPDATE ideas SET prioridad = 'banco', urgente_hasta = NULL, notas = COALESCE(notas || char(10), '') || ?, actualizada = ? WHERE id = ? AND prioridad = 'grabar_hoy'"
+  ).bind(`${now().slice(0, 10)}: sale de urgentes (${motivo}).`, now(), Number(ideaId)).run();
+}
 const piezaOut = (r) => r && { ...r, metricas: parse(r.metricas), edicion: parse(r.edicion) };
 
 // ---------- Notas de edición (para el equipo de edición: retención) ----------
@@ -72,21 +97,27 @@ export async function registrarIdea(env, a = {}) {
     if (ya) return { duplicada: true, idea: ideaOut(ya) };
   }
   const t = now();
+  const prioridad = check(a.prioridad || "banco", PRIORIDADES, "prioridad");
+  const urg = prioridad === "grabar_hoy";
   const r = await env.HUB_DB.prepare(
-    "INSERT INTO ideas (creada, actualizada, fuente, enlace, autor, texto, tema, estado, notas, prioridad) VALUES (?, ?, ?, ?, ?, ?, ?, 'nueva', ?, ?) RETURNING *"
+    "INSERT INTO ideas (creada, actualizada, fuente, enlace, autor, texto, tema, estado, notas, prioridad, urgente_hasta, urgente_motivo) VALUES (?, ?, ?, ?, ?, ?, ?, 'nueva', ?, ?, ?, ?) RETURNING *"
   )
-    .bind(t, t, fuente, enlace, clip(a.autor, 200), clip(a.texto, 20000), clip(a.tema, 200), clip(a.notas, 4000), check(a.prioridad || "banco", PRIORIDADES, "prioridad"))
+    .bind(t, t, fuente, enlace, clip(a.autor, 200), clip(a.texto, 20000), clip(a.tema, 200), clip(a.notas, 4000), prioridad,
+      urg ? fechaUrgente(a.urgente_hasta) || hastaPorDefecto() : null, urg ? clip(a.urgente_motivo, 300) : null)
     .first();
   return { duplicada: false, idea: ideaOut(r) };
 }
 
 export async function listarIdeas(env, a = {}) {
+  await vencerUrgentes(env);
   const w = [], b = [];
   if (a.estado) w.push("estado = ?"), b.push(check(a.estado, ESTADOS_IDEA, "estado"));
   if (a.fuente) w.push("fuente = ?"), b.push(check(a.fuente, FUENTES, "fuente"));
   if (a.prioridad) w.push("prioridad = ?"), b.push(check(a.prioridad, PRIORIDADES, "prioridad"));
   if (a.buscar) w.push("(texto LIKE ? OR tema LIKE ?)"), b.push(`%${a.buscar}%`, `%${a.buscar}%`);
-  const sql = `SELECT id, creada, fuente, enlace, autor, tema, estado, prioridad, veredicto, substr(texto, 1, 400) AS texto FROM ideas ${w.length ? "WHERE " + w.join(" AND ") : ""} ORDER BY CASE prioridad WHEN 'grabar_hoy' THEN 0 WHEN 'esta_semana' THEN 1 ELSE 2 END, id DESC LIMIT ?`;
+  if (a.desde) w.push("creada >= ?"), b.push(new Date(a.desde).toISOString());
+  const orden = a.orden === "recientes" ? "id DESC" : "CASE prioridad WHEN 'grabar_hoy' THEN 0 WHEN 'esta_semana' THEN 1 ELSE 2 END, id DESC";
+  const sql = `SELECT id, creada, fuente, enlace, autor, tema, estado, prioridad, urgente_hasta, urgente_motivo, veredicto, substr(texto, 1, 400) AS texto FROM ideas ${w.length ? "WHERE " + w.join(" AND ") : ""} ORDER BY ${orden} LIMIT ?`;
   const { results } = await env.HUB_DB.prepare(sql).bind(...b, lim(a.limite)).all();
   return results;
 }
@@ -102,7 +133,16 @@ export async function actualizarIdea(env, a = {}) {
   const sets = [], b = [];
   if (a.estado != null) sets.push("estado = ?"), b.push(check(a.estado, ESTADOS_IDEA, "estado"));
   if (a.tema != null) sets.push("tema = ?"), b.push(clip(a.tema, 200));
-  if (a.prioridad != null) sets.push("prioridad = ?"), b.push(check(a.prioridad, PRIORIDADES, "prioridad"));
+  if (a.prioridad != null) {
+    sets.push("prioridad = ?"), b.push(check(a.prioridad, PRIORIDADES, "prioridad"));
+    if (a.prioridad === "grabar_hoy") {
+      const ya = await env.HUB_DB.prepare("SELECT prioridad, urgente_hasta FROM ideas WHERE id = ?").bind(Number(a.id)).first();
+      const sigue = ya && ya.prioridad === "grabar_hoy" && ya.urgente_hasta && ya.urgente_hasta > now();
+      if (a.urgente_hasta == null && !sigue) sets.push("urgente_hasta = ?"), b.push(hastaPorDefecto());
+    } else sets.push("urgente_hasta = NULL");
+  }
+  if (a.urgente_hasta != null) sets.push("urgente_hasta = ?"), b.push(fechaUrgente(a.urgente_hasta));
+  if (a.urgente_motivo != null) sets.push("urgente_motivo = ?"), b.push(clip(a.urgente_motivo, 300));
   if (a.veredicto != null) sets.push("veredicto = ?"), b.push(clip(a.veredicto, 4000));
   if (a.estudio != null) sets.push("estudio = ?"), b.push(json(a.estudio));
   if (a.texto != null) sets.push("texto = ?"), b.push(clip(a.texto, 20000));
@@ -229,6 +269,7 @@ export async function actualizarPieza(env, a = {}) {
   if (!r) throw new Error(`No existe la pieza ${a.id}.`);
   if (r.estado === "publicada" && r.idea_id)
     await env.HUB_DB.prepare("UPDATE ideas SET estado = 'usada', actualizada = ? WHERE id = ?").bind(now(), r.idea_id).run();
+  if (["grabada", "publicada"].includes(r.estado) && r.idea_id) await salirDeUrgentes(env, r.idea_id, `pieza ${r.id} ${r.estado}`);
   return enviarABuzon(env, r, a);
 }
 
@@ -236,7 +277,11 @@ export async function contenidoResumen(env) {
   const [i, p, hoy] = await Promise.all([
     env.HUB_DB.prepare("SELECT estado, COUNT(*) AS n FROM ideas GROUP BY estado").all(),
     env.HUB_DB.prepare("SELECT formato, estado, COUNT(*) AS n FROM piezas GROUP BY formato, estado").all(),
-    env.HUB_DB.prepare("SELECT id, tema, enlace, creada FROM ideas WHERE prioridad = 'grabar_hoy' AND estado NOT IN ('usada','descartada') ORDER BY id DESC").all(),
+    vencerUrgentes(env).then(() => env.HUB_DB.prepare(
+      `SELECT i.id, i.tema, i.enlace, i.creada, i.fuente, i.urgente_hasta, i.urgente_motivo,
+        (SELECT COUNT(*) FROM piezas p WHERE p.idea_id = i.id AND p.estado IN ('por_aprobar','borrador')) AS piezas_por_aprobar,
+        (SELECT COUNT(*) FROM piezas p WHERE p.idea_id = i.id AND p.estado IN ('aprobada','enviada_equipo')) AS piezas_aprobadas
+       FROM ideas i WHERE i.prioridad = 'grabar_hoy' AND i.estado NOT IN ('usada','descartada') ORDER BY i.urgente_hasta, i.id DESC`).all()),
   ]);
   const ideas = Object.fromEntries(i.results.map((r) => [r.estado, r.n]));
   const piezas = {};
@@ -352,7 +397,9 @@ export const contenidoTools = [
         texto: { type: "string", description: "Texto, transcripción o resumen del contenido" },
         autor: { type: "string", description: "Cuenta o investigador de origen" },
         tema: { type: "string" },
-        prioridad: { type: "string", enum: PRIORIDADES, description: "grabar_hoy solo para novedad que debe salir hoy sí o sí" },
+        prioridad: { type: "string", enum: PRIORIDADES, description: "grabar_hoy SOLO para: alerta oficial nueva (Minsa, CDC Perú, Digemid, Senamhi, OPS, FDA…), evento con fecha, o lo que Sebastián ve en consulta. Un estudio va a esta_semana." },
+        urgente_hasta: { type: "string", description: "Con grabar_hoy: hasta cuándo es urgente (fecha ISO). Por defecto 5 días; si el evento termina antes (ola de calor hasta el 2-dic), usa esa fecha." },
+        urgente_motivo: { type: "string", description: "Con grabar_hoy: por qué es urgente, en una línea (lo ve Sebastián en la franja)." },
         notas: { type: "string" },
       },
     },
@@ -360,7 +407,7 @@ export const contenidoTools = [
   },
   {
     name: "contenido_listar_ideas",
-    description: "Lista ideas del banco: primero las de grabar hoy, luego las de esta semana, luego las más nuevas. Filtra por prioridad, estado (nueva, verificando, verificada, descartada, en_produccion, usada), fuente o texto.",
+    description: "Lista ideas del banco: primero las de grabar hoy, luego las de esta semana, luego las más nuevas (orden 'recientes' = solo por fecha). Filtra por prioridad, estado (nueva, verificando, verificada, descartada, en_produccion, usada), fuente, texto o fecha.",
     inputSchema: {
       type: "object",
       properties: {
@@ -368,6 +415,8 @@ export const contenidoTools = [
         fuente: { type: "string", enum: FUENTES },
         prioridad: { type: "string", enum: PRIORIDADES },
         buscar: { type: "string", description: "Palabra a buscar en texto o tema" },
+        orden: { type: "string", enum: ["prioridad", "recientes"] },
+        desde: { type: "string", description: "ISO 8601: ideas creadas desde esta fecha" },
         limite: { type: "number", description: "20 por defecto, tope 200" },
       },
     },
@@ -388,7 +437,9 @@ export const contenidoTools = [
         ...idProp,
         estado: { type: "string", enum: ESTADOS_IDEA },
         tema: { type: "string" },
-        prioridad: { type: "string", enum: PRIORIDADES },
+        prioridad: { type: "string", enum: PRIORIDADES, description: "grabar_hoy entra a la franja por 5 días (o hasta urgente_hasta); sale sola al vencer o al grabarse/publicarse una pieza." },
+        urgente_hasta: { type: "string", description: "Fecha ISO en que deja de ser urgente." },
+        urgente_motivo: { type: "string", description: "Por qué es urgente, una línea." },
         veredicto: { type: "string" },
         estudio: { type: "object", description: "Datos del estudio verificado" },
         texto: { type: "string" },
@@ -531,7 +582,7 @@ export const contenidoTools = [
   },
   {
     name: "contenido_resumen",
-    description: "Tablero rápido: novedades marcadas para grabar hoy, cuántas ideas hay por estado y cuántas piezas por estado y formato.",
+    description: "Tablero rápido: franja de urgentes (con motivo, hasta cuándo y si ya tienen guion), cuántas ideas hay por estado y cuántas piezas por estado y formato.",
     inputSchema: { type: "object", properties: {} },
     run: (env) => contenidoResumen(env),
   },

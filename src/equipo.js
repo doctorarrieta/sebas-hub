@@ -3,6 +3,7 @@
 // La revisión diaria guarda los datos con la herramienta contenido_guardar_rendimiento.
 import paginaEquipo from "./equipo-pagina.js";
 import { auditarGuion, historialAuditorias } from "./auditor.js";
+import { salirDeUrgentes } from "./contenido.js";
 
 const COLECCIONES = ["videos", "dias", "aprendizajes"];
 const now = () => new Date().toISOString();
@@ -48,7 +49,7 @@ export async function marcarPiezaEquipo(env, b = {}) {
   const id = Number(b.id), estado = String(b.estado || "");
   if (!Number.isInteger(id) || id <= 0) throw new Error("Falta el número de pieza.");
   if (!DESTINOS_EQUIPO[estado]) throw new Error("Estado no permitido.");
-  const r = await env.HUB_DB.prepare("SELECT id, estado, formato, notas FROM piezas WHERE id = ?").bind(id).first();
+  const r = await env.HUB_DB.prepare("SELECT id, estado, formato, notas, idea_id FROM piezas WHERE id = ?").bind(id).first();
   if (!r || !FORMATOS_EQUIPO.includes(r.formato)) throw new Error("Esa pieza no está en el tablero.");
   if (!MOVIBLES.includes(r.estado)) throw new Error("Esa pieza ya no se puede mover desde el tablero.");
   if (estado === "aprobada" && !["grabada", "archivada"].includes(r.estado)) throw new Error("Esa pieza ya está por producir.");
@@ -57,6 +58,7 @@ export async function marcarPiezaEquipo(env, b = {}) {
   const nota = `${ahora.slice(0, 10)}: ${DESTINOS_EQUIPO[estado]} desde el tablero${quien ? " (" + quien + ")" : ""}.`;
   await env.HUB_DB.prepare("UPDATE piezas SET estado = ?, actualizada = ?, notas = ? WHERE id = ?")
     .bind(estado, ahora, r.notas ? r.notas + "\n" + nota : nota, id).run();
+  if (estado === "grabada" && r.idea_id) await salirDeUrgentes(env, r.idea_id, `pieza ${id} grabada desde el tablero`);
   return { id, estado, actualizada: ahora };
 }
 
