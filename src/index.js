@@ -299,7 +299,9 @@ export default {
       // Franja de urgentes: lo vencido (5 días o fin del evento) vuelve al banco.
       await vencerUrgentes(env).catch((e) => console.error("urgentes", e.message));
       // Monitor de fuentes: unas pocas fuentes por pasada; cada una se revisa cada ~2 horas.
+      await env.HUB_KV.put("radar:inicio", new Date().toISOString()).catch(() => {});
       const f = await radarFuentes(env).catch((e) => ({ error: e.message }));
+      await env.HUB_KV.put("radar:ultimo", JSON.stringify({ at: new Date().toISOString(), ...f })).catch(() => {});
       if (f.error || f.resultados?.some((x) => !x.ok)) console.log("fuentes", JSON.stringify(f));
       if (new Date().getUTCHours() === 8 && new Date().getUTCMinutes() < 5) await limpiarDetecciones(env).catch(() => {});
       return;

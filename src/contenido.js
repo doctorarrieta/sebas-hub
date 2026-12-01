@@ -294,6 +294,10 @@ export async function contenidoResumen(env) {
     detecciones_pendientes: m.fuentes.reduce((a, f) => a + (f.pendientes || 0), 0),
     errores: m.fuentes.filter((f) => f.ok === false).map((f) => `${f.clave}: ${f.error}`),
   };
+  if (!m.error) {
+    monitor.ultima_pasada_inicio = await env.HUB_KV.get("radar:inicio").catch(() => null);
+    monitor.ultima_pasada = await env.HUB_KV.get("radar:ultimo").then((v) => (v ? JSON.parse(v) : null)).catch(() => null);
+  }
   return { grabar_hoy: hoy.results, ideas, piezas, monitor };
 }
 
