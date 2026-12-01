@@ -31,7 +31,6 @@ export const FUENTES_RADAR = [
   { clave: "pe_ins_web", nivel: "peru_oficial", nombre: "Instituto Nacional de Salud (gob.pe)", tipo: "html", url: "https://www.gob.pe/institucion/ins/noticias", patron: /href="(\/institucion\/ins\/noticias\/\d+[^"]*)"[^>]*>([^<]{15,300})</g, base: "https://www.gob.pe" },
   { clave: "pe_minsa_normas", nivel: "peru_oficial", nombre: "Minsa, normas legales (gob.pe)", tipo: "html", url: "https://www.gob.pe/institucion/minsa/normas-legales", patron: /href="(\/institucion\/minsa\/normas-legales\/\d+[^"]*)"[^>]*>([^<]{10,300})</g, base: "https://www.gob.pe" },
   { clave: "pe_senamhi_web", nivel: "peru_oficial", nombre: "Senamhi (gob.pe, noticias)", tipo: "html", url: "https://www.gob.pe/institucion/senamhi/noticias", patron: /href="(\/institucion\/senamhi\/noticias\/\d+[^"]*)"[^>]*>([^<]{15,300})</g, base: "https://www.gob.pe" },
-  { clave: "pe_digesa_web", nivel: "peru_oficial", nombre: "Digesa (gob.pe, noticias)", tipo: "html", url: "https://www.gob.pe/institucion/digesa/noticias", patron: /href="(\/institucion\/digesa\/noticias\/\d+[^"]*)"[^>]*>([^<]{15,300})</g, base: "https://www.gob.pe" },
   { clave: "pe_minsa_cdc", nivel: "peru_oficial", nombre: "Minsa y CDC Perú (alertas)", tipo: "gnews", busca: gn('("Minsa" OR "CDC Perú" OR "CDC-Minsa" OR "Ministerio de Salud") (alerta OR emergencia OR brote OR casos) when:1d') },
   { clave: "pe_digemid_digesa", nivel: "peru_oficial", nombre: "Digemid y Digesa (medicamentos, alimentos, agua)", tipo: "gnews", busca: gn('("Digemid" OR "Digesa") when:2d') },
   { clave: "pe_senamhi", nivel: "peru_oficial", nombre: "Senamhi (calor, frío, lluvias)", tipo: "gnews", busca: gn('"Senamhi" (aviso OR alerta OR calor OR lluvias) when:1d') },
@@ -49,7 +48,7 @@ export const FUENTES_RADAR = [
   // ---------- Mundo: autoridades ----------
   { clave: "oms_noticias", nivel: "mundo", nombre: "OMS, noticias", tipo: "rss", url: "https://www.who.int/rss-feeds/news-english.xml" },
   { clave: "oms_brotes", nivel: "mundo", nombre: "OMS, brotes (Disease Outbreak News)", tipo: "gnews", busca: gnEn('"Disease Outbreak News" OR "WHO warns" OR "WHO declares" when:2d') },
-  { clave: "fda_prensa", nivel: "mundo", nombre: "FDA, comunicados", tipo: "rss", url: "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/press-releases/rss.xml" },
+  { clave: "fda_prensa", nivel: "mundo", nombre: "FDA, comunicados", tipo: "gnews", busca: gnEn('site:fda.gov (FDA announces OR FDA warns OR recall OR approves) when:2d') },
   { clave: "fda_medwatch", nivel: "mundo", nombre: "FDA MedWatch (seguridad de medicamentos)", tipo: "rss", url: "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/medwatch/rss.xml" },
   { clave: "cdc_eeuu", nivel: "mundo", nombre: "CDC de EE. UU. (alertas y MMWR)", tipo: "gnews", busca: gnEn('(CDC "health advisory" OR MMWR OR "CDC warns") when:2d') },
   { clave: "ema", nivel: "mundo", nombre: "Agencia Europea de Medicamentos", tipo: "rss", url: "https://www.ema.europa.eu/en/news.xml" },
