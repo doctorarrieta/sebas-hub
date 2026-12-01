@@ -9,36 +9,51 @@
 
 const now = () => new Date().toISOString();
 const clip = (s, n) => (s == null ? null : String(s).slice(0, n));
-const gn = (q, region = "PE") =>
-  `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=es-419&gl=${region}&ceid=${region}:es-419`;
-const gnEn = (q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
+// Búsquedas de noticias: primero Bing Noticias (RSS), y si falla, Google Noticias.
+// (Google suele bloquear a los servidores de Cloudflare con un 503.)
+const gn = (q, region = "PE") => ({ q, region, lang: "es" });
+const gnEn = (q) => ({ q, region: "US", lang: "en" });
+const DIAS_Q = (q) => { const m = q.match(/when:(\d+)d/); return m ? Number(m[1]) : 2; };
+const limpiaQ = (q) => q.replace(/\s*when:\d+d/g, "").trim();
+function urlsNoticias(b) {
+  const q = limpiaQ(b.q);
+  const mkt = b.lang === "en" ? "en-US" : `es-${b.region === "US" ? "US" : b.region}`;
+  const bing = `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=RSS&setlang=${b.lang}&mkt=${mkt}&qft=${encodeURIComponent('sortbydate="1"')}`;
+  const google = b.lang === "en"
+    ? `https://news.google.com/rss/search?q=${encodeURIComponent(b.q)}&hl=en-US&gl=US&ceid=US:en`
+    : `https://news.google.com/rss/search?q=${encodeURIComponent(b.q)}&hl=es-419&gl=${b.region}&ceid=${b.region}:es-419`;
+  return [bing, google];
+}
 
 export const FUENTES_RADAR = [
   // ---------- Perú: oficiales ----------
   { clave: "pe_minsa_web", nivel: "peru_oficial", nombre: "Minsa (gob.pe, notas de prensa)", tipo: "html", url: "https://www.gob.pe/institucion/minsa/noticias", patron: /href="(\/institucion\/minsa\/noticias\/\d+[^"]*)"[^>]*>([^<]{15,300})</g, base: "https://www.gob.pe" },
   { clave: "pe_ins_web", nivel: "peru_oficial", nombre: "Instituto Nacional de Salud (gob.pe)", tipo: "html", url: "https://www.gob.pe/institucion/ins/noticias", patron: /href="(\/institucion\/ins\/noticias\/\d+[^"]*)"[^>]*>([^<]{15,300})</g, base: "https://www.gob.pe" },
-  { clave: "pe_minsa_cdc", nivel: "peru_oficial", nombre: "Minsa y CDC Perú (alertas)", tipo: "gnews", url: gn('("Minsa" OR "CDC Perú" OR "CDC-Minsa" OR "Ministerio de Salud") (alerta OR emergencia OR brote OR casos) when:1d') },
-  { clave: "pe_digemid_digesa", nivel: "peru_oficial", nombre: "Digemid y Digesa (medicamentos, alimentos, agua)", tipo: "gnews", url: gn('("Digemid" OR "Digesa") when:2d') },
-  { clave: "pe_senamhi", nivel: "peru_oficial", nombre: "Senamhi (calor, frío, lluvias)", tipo: "gnews", url: gn('"Senamhi" (aviso OR alerta OR calor OR lluvias) when:1d') },
-  { clave: "pe_ins_essalud", nivel: "peru_oficial", nombre: "INS y EsSalud", tipo: "gnews", url: gn('("Instituto Nacional de Salud" OR "EsSalud") when:1d') },
-  { clave: "pe_normas", nivel: "peru_oficial", nombre: "Normas de salud (El Peruano)", tipo: "gnews", url: gn('("emergencia sanitaria" OR "decreto supremo" OR "resolución ministerial") salud Perú when:2d') },
-  { clave: "pe_epidemias", nivel: "peru_oficial", nombre: "Epidemias en el Perú", tipo: "gnews", url: gn('(dengue OR sarampión OR influenza OR leptospirosis OR "tos ferina" OR "infecciones respiratorias" OR neumonía) Perú when:1d') },
-  { clave: "pe_andina_salud", nivel: "peru_oficial", nombre: "Andina (agencia del Estado), salud", tipo: "gnews", url: gn('site:andina.pe salud when:1d') },
+  { clave: "pe_minsa_normas", nivel: "peru_oficial", nombre: "Minsa, normas legales (gob.pe)", tipo: "html", url: "https://www.gob.pe/institucion/minsa/normas-legales", patron: /href="(\/institucion\/minsa\/normas-legales\/\d+[^"]*)"[^>]*>([^<]{10,300})</g, base: "https://www.gob.pe" },
+  { clave: "pe_senamhi_web", nivel: "peru_oficial", nombre: "Senamhi (gob.pe, noticias)", tipo: "html", url: "https://www.gob.pe/institucion/senamhi/noticias", patron: /href="(\/institucion\/senamhi\/noticias\/\d+[^"]*)"[^>]*>([^<]{15,300})</g, base: "https://www.gob.pe" },
+  { clave: "pe_digesa_web", nivel: "peru_oficial", nombre: "Digesa (gob.pe, noticias)", tipo: "html", url: "https://www.gob.pe/institucion/digesa/noticias", patron: /href="(\/institucion\/digesa\/noticias\/\d+[^"]*)"[^>]*>([^<]{15,300})</g, base: "https://www.gob.pe" },
+  { clave: "pe_minsa_cdc", nivel: "peru_oficial", nombre: "Minsa y CDC Perú (alertas)", tipo: "gnews", busca: gn('("Minsa" OR "CDC Perú" OR "CDC-Minsa" OR "Ministerio de Salud") (alerta OR emergencia OR brote OR casos) when:1d') },
+  { clave: "pe_digemid_digesa", nivel: "peru_oficial", nombre: "Digemid y Digesa (medicamentos, alimentos, agua)", tipo: "gnews", busca: gn('("Digemid" OR "Digesa") when:2d') },
+  { clave: "pe_senamhi", nivel: "peru_oficial", nombre: "Senamhi (calor, frío, lluvias)", tipo: "gnews", busca: gn('"Senamhi" (aviso OR alerta OR calor OR lluvias) when:1d') },
+  { clave: "pe_ins_essalud", nivel: "peru_oficial", nombre: "INS y EsSalud", tipo: "gnews", busca: gn('("Instituto Nacional de Salud" OR "EsSalud") when:1d') },
+  { clave: "pe_normas", nivel: "peru_oficial", nombre: "Normas de salud (El Peruano)", tipo: "gnews", busca: gn('("emergencia sanitaria" OR "decreto supremo" OR "resolución ministerial") salud Perú when:2d') },
+  { clave: "pe_epidemias", nivel: "peru_oficial", nombre: "Epidemias en el Perú", tipo: "gnews", busca: gn('(dengue OR sarampión OR influenza OR leptospirosis OR "tos ferina" OR "infecciones respiratorias" OR neumonía) Perú when:1d') },
+  { clave: "pe_andina_salud", nivel: "peru_oficial", nombre: "Andina (agencia del Estado), salud", tipo: "gnews", busca: gn('site:andina.pe salud when:1d') },
   // ---------- Región ----------
-  { clave: "ops", nivel: "region", nombre: "OPS/OMS (alertas para las Américas)", tipo: "gnews", url: gn('("OPS" OR "Organización Panamericana de la Salud") (alerta OR brote OR epidemiológica) when:2d') },
-  { clave: "latam_reguladores", nivel: "region", nombre: "Reguladores de medicamentos de Latinoamérica", tipo: "gnews", url: gn('("Cofepris" OR "ANMAT" OR "Invima" OR "ARCSA" OR "ISP Chile" OR "Agemed") (alerta OR retiro OR falsificado OR prohíbe) when:3d') },
-  { clave: "latam_epidemias", nivel: "region", nombre: "Brotes en Latinoamérica", tipo: "gnews", url: gn('("alerta epidemiológica" OR brote) (Ecuador OR Colombia OR Bolivia OR Chile OR México OR Argentina OR Brasil) when:1d') },
-  { clave: "mx_salud", nivel: "region", nombre: "México: Secretaría de Salud", tipo: "gnews", url: gn('("Secretaría de Salud" OR "Cofepris") alerta when:2d', "MX") },
-  { clave: "ar_salud", nivel: "region", nombre: "Argentina: Ministerio de Salud y ANMAT", tipo: "gnews", url: gn('("Ministerio de Salud de la Nación" OR "ANMAT") when:2d', "AR") },
-  { clave: "co_salud", nivel: "region", nombre: "Colombia: MinSalud e Invima", tipo: "gnews", url: gn('("Ministerio de Salud" OR "Invima" OR "INS Colombia") alerta when:2d', "CO") },
+  { clave: "ops", nivel: "region", nombre: "OPS/OMS (alertas para las Américas)", tipo: "gnews", busca: gn('("OPS" OR "Organización Panamericana de la Salud") (alerta OR brote OR epidemiológica) when:2d') },
+  { clave: "latam_reguladores", nivel: "region", nombre: "Reguladores de medicamentos de Latinoamérica", tipo: "gnews", busca: gn('("Cofepris" OR "ANMAT" OR "Invima" OR "ARCSA" OR "ISP Chile" OR "Agemed") (alerta OR retiro OR falsificado OR prohíbe) when:3d') },
+  { clave: "latam_epidemias", nivel: "region", nombre: "Brotes en Latinoamérica", tipo: "gnews", busca: gn('("alerta epidemiológica" OR brote) (Ecuador OR Colombia OR Bolivia OR Chile OR México OR Argentina OR Brasil) when:1d') },
+  { clave: "mx_salud", nivel: "region", nombre: "México: Secretaría de Salud", tipo: "gnews", busca: gn('("Secretaría de Salud" OR "Cofepris") alerta when:2d', "MX") },
+  { clave: "ar_salud", nivel: "region", nombre: "Argentina: Ministerio de Salud y ANMAT", tipo: "gnews", busca: gn('("Ministerio de Salud de la Nación" OR "ANMAT") when:2d', "AR") },
+  { clave: "co_salud", nivel: "region", nombre: "Colombia: MinSalud e Invima", tipo: "gnews", busca: gn('("Ministerio de Salud" OR "Invima" OR "INS Colombia") alerta when:2d', "CO") },
   // ---------- Mundo: autoridades ----------
   { clave: "oms_noticias", nivel: "mundo", nombre: "OMS, noticias", tipo: "rss", url: "https://www.who.int/rss-feeds/news-english.xml" },
-  { clave: "oms_brotes", nivel: "mundo", nombre: "OMS, brotes (Disease Outbreak News)", tipo: "gnews", url: gnEn('"Disease Outbreak News" OR "WHO warns" OR "WHO declares" when:2d') },
+  { clave: "oms_brotes", nivel: "mundo", nombre: "OMS, brotes (Disease Outbreak News)", tipo: "gnews", busca: gnEn('"Disease Outbreak News" OR "WHO warns" OR "WHO declares" when:2d') },
   { clave: "fda_prensa", nivel: "mundo", nombre: "FDA, comunicados", tipo: "rss", url: "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/press-releases/rss.xml" },
   { clave: "fda_medwatch", nivel: "mundo", nombre: "FDA MedWatch (seguridad de medicamentos)", tipo: "rss", url: "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/medwatch/rss.xml" },
-  { clave: "cdc_eeuu", nivel: "mundo", nombre: "CDC de EE. UU. (alertas y MMWR)", tipo: "gnews", url: gnEn('(CDC "health advisory" OR MMWR OR "CDC warns") when:2d') },
+  { clave: "cdc_eeuu", nivel: "mundo", nombre: "CDC de EE. UU. (alertas y MMWR)", tipo: "gnews", busca: gnEn('(CDC "health advisory" OR MMWR OR "CDC warns") when:2d') },
   { clave: "ema", nivel: "mundo", nombre: "Agencia Europea de Medicamentos", tipo: "rss", url: "https://www.ema.europa.eu/en/news.xml" },
-  { clave: "aemps", nivel: "mundo", nombre: "AEMPS (España)", tipo: "gnews", url: gn('"AEMPS" (alerta OR retira OR advierte) when:3d', "ES") },
+  { clave: "aemps", nivel: "mundo", nombre: "AEMPS (España)", tipo: "gnews", busca: gn('"AEMPS" (alerta OR retira OR advierte) when:3d', "ES") },
   { clave: "nih", nivel: "mundo", nombre: "NIH, comunicados", tipo: "rss", url: "https://www.nih.gov/news-releases/feed.xml" },
   // ---------- Ciencia ----------
   { clave: "pubmed_top", nivel: "ciencia", nombre: "PubMed: grandes revistas en tus temas", tipo: "pubmed",
@@ -54,10 +69,10 @@ export const FUENTES_RADAR = [
   { clave: "bmj", nivel: "ciencia", nombre: "BMJ", tipo: "rss", url: "https://www.bmj.com/rss/recent.xml" },
   { clave: "nature_med", nivel: "ciencia", nombre: "Nature Medicine", tipo: "rss", url: "https://www.nature.com/nm.rss" },
   { clave: "harvard", nivel: "ciencia", nombre: "Harvard Gazette, salud", tipo: "rss", url: "https://news.harvard.edu/gazette/section/health-medicine/feed/" },
-  { clave: "aha", nivel: "ciencia", nombre: "American Heart Association, comunicados", tipo: "gnews", url: gnEn('site:newsroom.heart.org when:3d') },
-  { clave: "mnt", nivel: "ciencia", nombre: "Medical News Today (solo detección)", tipo: "gnews", url: gnEn('site:medicalnewstoday.com when:1d') },
+  { clave: "aha", nivel: "ciencia", nombre: "American Heart Association, comunicados", tipo: "gnews", busca: gnEn('site:newsroom.heart.org when:3d') },
+  { clave: "mnt", nivel: "ciencia", nombre: "Medical News Today (solo detección)", tipo: "gnews", busca: gnEn('site:medicalnewstoday.com when:1d') },
   { clave: "stat", nivel: "ciencia", nombre: "STAT News", tipo: "rss", url: "https://www.statnews.com/feed/" },
-  { clave: "cidrap", nivel: "ciencia", nombre: "CIDRAP (enfermedades infecciosas)", tipo: "gnews", url: gnEn('site:cidrap.umn.edu when:2d') },
+  { clave: "cidrap", nivel: "ciencia", nombre: "CIDRAP (enfermedades infecciosas)", tipo: "gnews", busca: gnEn('site:cidrap.umn.edu when:2d') },
 ];
 
 const NIVELES = ["peru_oficial", "region", "mundo", "ciencia"];
@@ -130,6 +145,20 @@ async function leerFuente(f) {
       publicado: fechaSegura(a.sortpubdate || a.epubdate || a.pubdate),
       resumen: [a.source, a.pubdate, (a.authors || []).slice(0, 3).map((x) => x.name).join(", ")].filter(Boolean).join(" · "),
     }));
+  }
+  if (f.tipo === "gnews") {
+    const [bing, google] = urlsNoticias(f.busca);
+    const ventana = DIAS_Q(f.busca.q) * 86400e3 + 12 * 3600e3;
+    let items, err;
+    for (const u of [bing, google]) {
+      try { items = leerFeed(await traer(u)).map((i) => ({ ...i, publicado: fechaSegura(i.publicado) })); break; }
+      catch (e) { err = e; }
+    }
+    if (!items) throw err;
+    // Bing envuelve el enlace real en apiclick.aspx?...&url=<real>: se guarda el real.
+    return items
+      .map((i) => { try { const u = new URL(i.enlace); const real = u.searchParams.get("url"); return real ? { ...i, enlace: real } : i; } catch { return i; } })
+      .filter((i) => !i.publicado || Date.now() - Date.parse(i.publicado) <= ventana);
   }
   const texto = await traer(f.url);
   if (f.tipo === "html") {
