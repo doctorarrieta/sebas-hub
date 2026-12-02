@@ -298,7 +298,11 @@ export async function contenidoResumen(env) {
     monitor.ultima_pasada_inicio = await env.HUB_KV.get("radar:inicio").catch(() => null);
     monitor.ultima_pasada = await env.HUB_KV.get("radar:ultimo").then((v) => (v ? JSON.parse(v) : null)).catch(() => null);
   }
-  return { grabar_hoy: hoy.results, ideas, piezas, monitor };
+  const preguntas = {
+    ultima_pasada: await env.HUB_KV.get("preguntas:ultimo").then((v) => (v ? JSON.parse(v) : null)).catch(() => null),
+    total: await env.HUB_DB.prepare("SELECT COUNT(DISTINCT pregunta) AS n FROM preguntas").first().then((r) => r?.n || 0).catch(() => null),
+  };
+  return { grabar_hoy: hoy.results, ideas, piezas, monitor, preguntas };
 }
 
 // ---------- Filas listas para las hojas de carruseles ----------
