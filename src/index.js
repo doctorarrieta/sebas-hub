@@ -8,12 +8,13 @@ import { withingsTools, withingsAuthUrl, withingsExchangeCode, withingsStatus, w
 import { appleTools, appleIngest, appleStatus } from "./apple.js";
 import { contenidoTools, contenidoHttp, contenidoResumen, vencerUrgentes } from "./contenido.js";
 import { fuentesTools, radarFuentes, limpiarDetecciones } from "./fuentes.js";
+import { preguntasTools, radarPreguntas, limpiarPreguntas } from "./preguntas.js";
 import { publicarPendientes } from "./publicar.js";
 import { equipoHttp } from "./equipo.js";
 
 const MODULES = {
   salud: { title: "Salud Sebastián", tools: [...whoopTools, ...withingsTools, ...appleTools] },
-  contenido: { title: "Contenido Dr. Arrieta", tools: [...contenidoTools, ...fuentesTools] },
+  contenido: { title: "Contenido Dr. Arrieta", tools: [...contenidoTools, ...fuentesTools, ...preguntasTools] },
   ceo: { title: "CEO DOCTORARRIETA", tools: [] }, // módulos de empresa: siguiente fase
 };
 
@@ -303,7 +304,12 @@ export default {
       const f = await radarFuentes(env).catch((e) => ({ error: e.message }));
       await env.HUB_KV.put("radar:ultimo", JSON.stringify({ at: new Date().toISOString(), ...f })).catch(() => {});
       if (f.error || f.resultados?.some((x) => !x.ok)) console.log("fuentes", JSON.stringify(f));
-      if (new Date().getUTCHours() === 8 && new Date().getUTCMinutes() < 5) await limpiarDetecciones(env).catch(() => {});
+      // Lo que la gente pregunta: unas pocas consultas de autocompletado por pasada.
+      await radarPreguntas(env).catch((e) => console.error("preguntas", e.message));
+      if (new Date().getUTCHours() === 8 && new Date().getUTCMinutes() < 5) {
+        await limpiarDetecciones(env).catch(() => {});
+        await limpiarPreguntas(env).catch(() => {});
+      }
       return;
     }
     if (env.SPACE !== "salud") return;
