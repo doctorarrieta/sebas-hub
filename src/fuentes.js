@@ -48,7 +48,7 @@ export const FUENTES_RADAR = [
   // ---------- Mundo: autoridades ----------
   { clave: "oms_noticias", nivel: "mundo", nombre: "OMS, noticias", tipo: "rss", url: "https://www.who.int/rss-feeds/news-english.xml" },
   { clave: "oms_brotes", nivel: "mundo", nombre: "OMS, brotes (Disease Outbreak News)", tipo: "gnews", busca: gnEn('"Disease Outbreak News" OR "WHO warns" OR "WHO declares" when:2d') },
-  { clave: "fda_prensa", nivel: "mundo", nombre: "FDA, comunicados", tipo: "gnews", busca: gnEn('site:fda.gov (FDA announces OR FDA warns OR recall OR approves) when:2d') },
+  { clave: "fda_prensa", nivel: "mundo", nombre: "FDA, comunicados", tipo: "gnews", busca: gnEn('FDA warns OR FDA approves OR FDA recall when:2d') },
   { clave: "fda_medwatch", nivel: "mundo", nombre: "FDA MedWatch (seguridad de medicamentos)", tipo: "rss", url: "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/medwatch/rss.xml" },
   { clave: "cdc_eeuu", nivel: "mundo", nombre: "CDC de EE. UU. (alertas y MMWR)", tipo: "gnews", busca: gnEn('(CDC "health advisory" OR MMWR OR "CDC warns") when:2d') },
   { clave: "ema", nivel: "mundo", nombre: "Agencia Europea de Medicamentos", tipo: "rss", url: "https://www.ema.europa.eu/en/news.xml" },
@@ -59,7 +59,7 @@ export const FUENTES_RADAR = [
     term: '("N Engl J Med"[ta] OR "Lancet"[ta] OR "JAMA"[ta] OR "BMJ"[ta] OR "Nat Med"[ta] OR "JAMA Intern Med"[ta] OR "Lancet Diabetes Endocrinol"[ta] OR "Diabetes Care"[ta] OR "Circulation"[ta] OR "Eur Heart J"[ta] OR "Ann Intern Med"[ta]) AND (obesity OR diabetes OR "GLP-1" OR semaglutide OR tirzepatide OR testosterone OR menopause OR sleep OR diet OR nutrition OR exercise OR "ultra-processed" OR longevity OR aging OR microbiome OR dementia OR hypertension OR statin)', dias: 2 },
   { clave: "pubmed_ensayos", nivel: "ciencia", nombre: "PubMed: ensayos y metaanálisis clave", tipo: "pubmed",
     term: '(semaglutide OR tirzepatide OR retatrutide OR orforglipron OR "weight loss" OR "intermittent fasting" OR "resistance training" OR creatine OR "vitamin D" OR magnesium OR melatonin OR ashwagandha OR probiotic) AND (randomized controlled trial[pt] OR meta-analysis[pt])', dias: 3 },
-  { clave: "eurekalert", nivel: "ciencia", nombre: "EurekAlert (comunicados de universidades)", tipo: "gnews", busca: gnEn('site:eurekalert.org (health OR medicine OR obesity OR diabetes OR heart) when:1d') },
+  { clave: "eurekalert", nivel: "ciencia", nombre: "EurekAlert (comunicados de universidades)", tipo: "gnews", busca: gnEn('EurekAlert news release study health when:2d') },
   { clave: "sciencedaily", nivel: "ciencia", nombre: "ScienceDaily, salud", tipo: "rss", url: "https://www.sciencedaily.com/rss/health_medicine.xml" },
   { clave: "smc", nivel: "ciencia", nombre: "Science Media Centre (reacciones de expertos)", tipo: "rss", url: "https://www.sciencemediacentre.org/feed/" },
   { clave: "nejm", nivel: "ciencia", nombre: "NEJM", tipo: "rss", url: "https://www.nejm.org/action/showFeed?jc=nejm&type=etoc&feed=rss" },
@@ -67,8 +67,8 @@ export const FUENTES_RADAR = [
   { clave: "jama", nivel: "ciencia", nombre: "JAMA", tipo: "rss", url: "https://jamanetwork.com/rss/site_3/67.xml" },
   { clave: "bmj", nivel: "ciencia", nombre: "BMJ", tipo: "gnews", busca: gnEn('site:bmj.com when:3d') },
   { clave: "nature_med", nivel: "ciencia", nombre: "Nature Medicine", tipo: "rss", url: "https://www.nature.com/nm.rss" },
-  { clave: "harvard", nivel: "ciencia", nombre: "Harvard (Gazette y Escuela de Salud Pública), salud", tipo: "gnews", busca: gnEn('(site:news.harvard.edu OR site:hsph.harvard.edu) health when:3d') },
-  { clave: "aha", nivel: "ciencia", nombre: "American Heart Association, comunicados", tipo: "gnews", busca: gnEn('site:newsroom.heart.org when:3d') },
+  { clave: "harvard", nivel: "ciencia", nombre: "Harvard (Escuela de Medicina y Escuela de Salud Pública)", tipo: "gnews", busca: gnEn('"Harvard Medical School" OR "Harvard T.H. Chan" study when:3d') },
+  { clave: "aha", nivel: "ciencia", nombre: "American Heart Association, estudios", tipo: "gnews", busca: gnEn('"American Heart Association" study when:3d') },
   { clave: "mnt", nivel: "ciencia", nombre: "Medical News Today (solo detección)", tipo: "gnews", busca: gnEn('site:medicalnewstoday.com when:1d') },
   { clave: "stat", nivel: "ciencia", nombre: "STAT News", tipo: "rss", url: "https://www.statnews.com/feed/" },
   { clave: "cidrap", nivel: "ciencia", nombre: "CIDRAP (enfermedades infecciosas)", tipo: "gnews", busca: gnEn('site:cidrap.umn.edu when:2d') },
@@ -137,6 +137,7 @@ async function leerFuente(f) {
     const q = new URLSearchParams({ db: "pubmed", term: f.term, reldate: String(f.dias || 2), datetype: "edat", retmax: String(MAX_ITEMS), retmode: "json", sort: "pub_date", tool: "sebas-hub", email: "noreply@sebas-hub.dev" });
     const ids = JSON.parse(await traer(`${base}/esearch.fcgi?${q}`)).esearchresult?.idlist || [];
     if (!ids.length) return [];
+    await new Promise((r) => setTimeout(r, 700)); // PubMed sin clave: máx. 3 pedidos por segundo (si no, 429)
     const s = JSON.parse(await traer(`${base}/esummary.fcgi?db=pubmed&retmode=json&id=${ids.join(",")}&tool=sebas-hub&email=noreply@sebas-hub.dev`)).result || {};
     return ids.map((id) => s[id]).filter(Boolean).map((a) => ({
       titulo: a.title,
@@ -176,10 +177,14 @@ async function leerFuente(f) {
 }
 
 // ---------- Guardar lo nuevo ----------
+// Las búsquedas de noticias traen ruido (política, sismos, fútbol): solo pasa lo que habla de salud.
+const SALUD = /salud|sanitari|m[eé]dic|hospital|cl[ií]nic|enferm|paciente|dengue|sarampi|influenza|gripe|virus|viral|brote|epidemi|vacun|casos|contagi|infecci|neumon|respirat|minsa|essalud|digemid|digesa|senamhi|calor|fr[ií]o|heladas|friaje|ola de|alimento|agua|retiro|alerta sanitaria|f[aá]rmaco|medicament|c[aá]ncer|diabet|obesi|coraz[oó]n|cardi|presi[oó]n|colesterol|sue[ñn]o|nutri|dieta|ultraprocesad|suplement|microbiot|mpox|covid|sarna|leptospir|rabia|tuberculos|vih|health|disease|drug|vaccin|outbreak|patient|cancer|heart|diabetes|obesity|trial|study|FDA|WHO|CDC|recall|infection|virus|medic/i;
+
 async function revisarFuente(env, f) {
   const t = now();
   try {
-    const items = (await leerFuente(f)).slice(0, MAX_ITEMS);
+    let items = (await leerFuente(f)).slice(0, MAX_ITEMS);
+    if (f.tipo === "gnews") items = items.filter((i) => SALUD.test(`${i.titulo} ${i.resumen || ""}`));
     let nuevos = 0;
     for (const i of items) {
       if (i.publicado && Date.now() - Date.parse(i.publicado) > VENTANA) continue;
