@@ -57,6 +57,7 @@ async function sugerencias(q, pais) {
       const r = await fetch(url, { headers: { "user-agent": UA, accept: "application/json, text/javascript, */*", "accept-language": "es-419,es;q=0.9" } });
       if (!r.ok) throw new Error(`${motor} HTTP ${r.status}`);
       const buf = await r.arrayBuffer();
+      if (!buf.byteLength) throw new Error(`${motor} respuesta vacía`);
       let txt = new TextDecoder("utf-8").decode(buf);
       if (txt.includes("�")) txt = new TextDecoder("iso-8859-1").decode(buf);
       const j = JSON.parse(txt);
@@ -97,6 +98,9 @@ export async function radarPreguntas(env, a = {}) {
     lista = PREFIJOS.flatMap((p) => (a.pais ? [a.pais] : Object.keys(PAISES)).map((c) => ({ semilla: s, prefijo: p, pais: c })));
     lista = lista.slice(0, Math.min(Number(a.cuantas) || 40, 40));
   } else {
+    // Si el buscador nos frenó, se espera antes de volver a intentar.
+    const pausa = await env.HUB_KV.get("preguntas:pausa");
+    if (pausa && Date.parse(pausa) > Date.now()) return { consultas: 0, errores: 0, pausado_hasta: pausa, resultados: [] };
     const n = Math.min(Number(a.cuantas) || POR_PASADA, 40);
     const cur = Number(await env.HUB_KV.get("preguntas:cursor")) || 0;
     lista = Array.from({ length: n }, (_, i) => COMBOS[(cur + i) % COMBOS.length]);
@@ -112,6 +116,15 @@ export async function radarPreguntas(env, a = {}) {
     }
   }
   const errores = out.filter((x) => x.error).length;
+  if (!a.semilla && out.length && errores === out.length) {
+    const prev = Number(await env.HUB_KV.get("preguntas:fallos")) || 0;
+    const min = Math.min(240, 15 * 2 ** prev); // 15 min, 30, 60… hasta 4 h
+    await env.HUB_KV.put("preguntas:fallos", String(prev + 1));
+    await env.HUB_KV.put("preguntas:pausa", new Date(Date.now() + min * 60e3).toISOString());
+    // La rotación vuelve atrás para no saltarse esas consultas.
+    const cur = Number(await env.HUB_KV.get("preguntas:cursor")) || 0;
+    await env.HUB_KV.put("preguntas:cursor", String((cur - out.length + COMBOS.length) % COMBOS.length));
+  } else if (!a.semilla && errores < out.length) await env.HUB_KV.put("preguntas:fallos", "0");
   await env.HUB_KV.put("preguntas:ultimo", JSON.stringify({ at: t, consultas: out.length, errores, ejemplo_error: out.find((x) => x.error)?.error || null })).catch(() => {});
   return { consultas: out.length, errores, resultados: out };
 }
