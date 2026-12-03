@@ -9,12 +9,13 @@ import { appleTools, appleIngest, appleStatus } from "./apple.js";
 import { contenidoTools, contenidoHttp, contenidoResumen, vencerUrgentes } from "./contenido.js";
 import { fuentesTools, radarFuentes, limpiarDetecciones } from "./fuentes.js";
 import { preguntasTools, radarPreguntas, limpiarPreguntas } from "./preguntas.js";
+import { escuchaTools, escuchaCron, limpiarEscucha } from "./escucha.js";
 import { publicarPendientes } from "./publicar.js";
 import { equipoHttp } from "./equipo.js";
 
 const MODULES = {
   salud: { title: "Salud Sebastián", tools: [...whoopTools, ...withingsTools, ...appleTools] },
-  contenido: { title: "Contenido Dr. Arrieta", tools: [...contenidoTools, ...fuentesTools, ...preguntasTools] },
+  contenido: { title: "Contenido Dr. Arrieta", tools: [...contenidoTools, ...fuentesTools, ...preguntasTools, ...escuchaTools] },
   ceo: { title: "CEO DOCTORARRIETA", tools: [] }, // módulos de empresa: siguiente fase
 };
 
@@ -306,9 +307,12 @@ export default {
       if (f.error || f.resultados?.some((x) => !x.ok)) console.log("fuentes", JSON.stringify(f));
       // Lo que la gente pregunta: unas pocas consultas de autocompletado por pasada.
       await radarPreguntas(env).catch((e) => console.error("preguntas", e.message));
+      // Escucha abierta: tendencias de Google (cada hora) y comentarios de Instagram (cada 3 h).
+      await escuchaCron(env).catch((e) => console.error("escucha", e.message));
       if (new Date().getUTCHours() === 8 && new Date().getUTCMinutes() < 5) {
         await limpiarDetecciones(env).catch(() => {});
         await limpiarPreguntas(env).catch(() => {});
+        await limpiarEscucha(env).catch(() => {});
       }
       return;
     }

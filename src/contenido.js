@@ -302,7 +302,11 @@ export async function contenidoResumen(env) {
     ultima_pasada: await env.HUB_KV.get("preguntas:ultimo").then((v) => (v ? JSON.parse(v) : null)).catch(() => null),
     total: await env.HUB_DB.prepare("SELECT COUNT(DISTINCT pregunta) AS n FROM preguntas").first().then((r) => r?.n || 0).catch(() => null),
   };
-  return { grabar_hoy: hoy.results, ideas, piezas, monitor, preguntas };
+  const escucha = {
+    tendencias: await env.HUB_KV.get("tendencias:ultimo").then((v) => (v ? JSON.parse(v) : null)).catch(() => null),
+    comentarios: await env.HUB_KV.get("comentarios:ultimo").then((v) => (v ? JSON.parse(v) : null)).catch(() => null),
+  };
+  return { grabar_hoy: hoy.results, ideas, piezas, monitor, preguntas, escucha };
 }
 
 // ---------- Filas listas para las hojas de carruseles ----------
